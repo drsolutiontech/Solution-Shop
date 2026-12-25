@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ledger_primary">#FA551E</color>
+    <color name="ledger_cream">#1B2838</color>
+    <color name="ledger_ink">#FFFFFF</color>
+    <color name="ledger_accent">#FFB400</color>
+    <color name="muted">#A9B4C2</color>
+</resources>

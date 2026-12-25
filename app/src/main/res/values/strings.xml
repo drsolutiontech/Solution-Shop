@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Solution Shop</string>
+    <string name="offline_title">You\'re offline</string>
+    <string name="offline_message">Check your internet connection and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="google_web_client_id">1010145932156-flb69hon9pm7rcfg3gc7be36dai1ncfq.apps.googleusercontent.com</string>
+    <string name="change_server_address">Change URL</string>
+    <string name="server_setup_title">Enter site URL</string>
+    <string name="server_setup_message">Type the address of the site you want to test.</string>
+    <string name="server_url_hint">http://192.168.1.100:8000/</string>
+    <string name="save_and_open">Open site</string>
+    <string name="invalid_server_url">Please enter a valid server address.</string>
+    <string name="server_setup_tips">Local test (same Wi-Fi):\nphp artisan serve --host=0.0.0.0 --port=8000\nthen enter http://YOUR-PC-IP:8000\n\nLive site:\nhttps://yourdomain.com</string>
+</resources>
