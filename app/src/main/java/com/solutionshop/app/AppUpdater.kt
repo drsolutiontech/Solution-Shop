@@ -93,7 +93,7 @@ class AppUpdater(private val activity: AppCompatActivity, private val siteUrl: S
             Intent(activity, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = NotificationCompat.Builder(activity, "site_alerts")
+        val notification = NotificationCompat.Builder(activity, "site_alerts_high")
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Solution Shop update")
             .setContentText("Version $version is ready. Tap to download.")

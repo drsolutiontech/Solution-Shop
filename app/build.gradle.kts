@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 2
         // Raise this for every release, and upload the APK with the same number.
-        versionName = "1.0.1"
+        versionName = "1.0.3"
     }
 
     signingConfigs {

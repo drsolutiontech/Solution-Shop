@@ -5,4 +5,5 @@
     <color name="ledger_ink">#FFFFFF</color>
     <color name="ledger_accent">#FFB400</color>
     <color name="muted">#A9B4C2</color>
+    <color name="icon_background">#0E3B1E</color>
 </resources>
