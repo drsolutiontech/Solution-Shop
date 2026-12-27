@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Build
@@ -12,6 +13,7 @@ import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
@@ -45,6 +47,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /** Solution Shop, test version: asks for the site URL on every start. */
 class MainActivity : AppCompatActivity() {
@@ -92,7 +96,11 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) {
+                toast("Notifications are off. Allow them in Android settings to receive site alerts.")
+            }
+        }
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -162,7 +170,6 @@ class MainActivity : AppCompatActivity() {
             saveServerUrlFromInput()
         }
 
-
         findViewById<Button>(R.id.retryButton).setOnClickListener {
             loadStartPage()
         }
@@ -194,8 +201,6 @@ class MainActivity : AppCompatActivity() {
         }, 4600)
     }
 
-    /* ------------------------------------------------------------------ */
-
     /** The app is already open and the user tapped "Continue in app" again. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -226,14 +231,14 @@ class MainActivity : AppCompatActivity() {
             .setDuration(1400)
             .setInterpolator(OvershootInterpolator(1.2f))
             .withEndAction {
-                logo.animate().scaleX(1.07f).scaleY(1.07f).setDuration(1200).withEndAction {
-                    logo.animate().scaleX(1f).scaleY(1f).setDuration(1200)
+                logo.animate().alpha(1f).scaleX(1.07f).scaleY(1.07f).setDuration(1200).withEndAction {
+                    logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(1200)
                 }
             }
 
         listOf(R.id.introName to 900L, R.id.introTagline to 1600L, R.id.introPromise to 2400L)
             .forEach { (id, delay) ->
-                val text = splash.findViewById<View>(id)
+                val text = splash.findViewById<TextView>(id)
                 text.alpha = 0f
                 text.translationY = 80f
                 text.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(800)
@@ -280,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
-                error: WebResourceError?
+                error: WebResourceError?,
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
@@ -297,7 +302,7 @@ class MainActivity : AppCompatActivity() {
                     openExternal(url)
                     return true
                 }
-                val host = url.host.orEmpty()
+                val host = url.host ?: ""
                 // The website's "Continue with Google" button opens the phone's account picker.
                 if (isOwnHost(host) && url.path == "/auth/google") {
                     googleLogin.start()
@@ -332,7 +337,7 @@ class MainActivity : AppCompatActivity() {
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
+                fileChooserParams: WebChromeClient.FileChooserParams?,
             ): Boolean {
                 // Cancel any previous picker request first.
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
@@ -364,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Lets the shop site call: SolutionShop.notify("Title", "Message")
+        // The boolean result tells the website whether Android accepted the alert.
         webView.addJavascriptInterface(Bridge(), "SolutionShop")
     }
 
@@ -379,8 +385,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
     }
-
-    /* ------------------------------------------------------------------ */
 
     private fun loadStartPage() {
         if (serverUrl.isBlank()) {
@@ -413,7 +417,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(
                 this,
                 getString(R.string.invalid_server_url),
-                Toast.LENGTH_LONG
+                Toast.LENGTH_LONG,
             ).show()
             return
         }
@@ -472,6 +476,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun isOwnHost(host: String): Boolean {
         val own = Uri.parse(serverUrl).host.orEmpty().removePrefix("www.")
+        // Blank hosts must never pass the bridge's same-site check.
+        if (own.isBlank() || host.isBlank()) return false
         return host.removePrefix("www.").equals(own, ignoreCase = true)
     }
 
@@ -588,7 +594,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Site alerts", NotificationManager.IMPORTANCE_DEFAULT)
+        val channel = NotificationChannel(CHANNEL_ID, "Site alerts", NotificationManager.IMPORTANCE_HIGH)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
@@ -614,25 +620,55 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { googleLogin.failed() }
         }
 
+        /**
+         * Show a phone notification and return whether Android accepted it.
+         * JavascriptInterface calls arrive on a background thread; FutureTask
+         * performs the WebView/Notification work on the main thread and returns
+         * a real Boolean to the website instead of silently dropping failures.
+         */
         @JavascriptInterface
-        fun notify(title: String, message: String) {
-            runOnUiThread {
-                // Only the shop site may send notifications.
-                if (!isOwnHost(Uri.parse(webView.url.orEmpty()).host.orEmpty())) return@runOnUiThread
-                if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) return@runOnUiThread
-                val notification = NotificationCompat.Builder(this@MainActivity, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_notify)
-                    .setContentTitle(title)
-                    .setContentText(message)
-                    .setAutoCancel(true)
-                    .build()
-                getSystemService(NotificationManager::class.java)
-                    .notify(System.currentTimeMillis().toInt(), notification)
+        fun notify(title: String, message: String): Boolean {
+            val task = FutureTask<Boolean> {
+                try {
+                    if (!isOwnHost(Uri.parse(webView.url.orEmpty()).host.orEmpty())) return@FutureTask false
+                    if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+                        return@FutureTask false
+                    }
+
+                    createNotificationChannel()
+                    val open = PendingIntent.getActivity(
+                        this@MainActivity,
+                        0,
+                        Intent(this@MainActivity, MainActivity::class.java),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    val notification = NotificationCompat.Builder(this@MainActivity, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_notify)
+                        .setContentTitle(title)
+                        .setContentText(message)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                        .setContentIntent(open)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .build()
+                    NotificationManagerCompat.from(this@MainActivity).notify(
+                        (System.currentTimeMillis() and 0x7fffffff).toInt(),
+                        notification,
+                    )
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            runOnUiThread(task)
+            return try {
+                task.get(2, TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                false
             }
         }
     }
-
-    /* ------------------------------------------------------------------ */
 
     override fun onPause() {
         super.onPause()
